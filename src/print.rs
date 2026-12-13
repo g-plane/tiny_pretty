@@ -1,8 +1,9 @@
 use crate::{
     IndentKind,
-    doc::{Doc, Nest},
+    doc::{Doc, DocKind, Nest},
     options::{LineBreak, PrintOptions},
 };
+use std::alloc::Allocator;
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -10,7 +11,7 @@ enum Mode {
     Break,
 }
 
-type Action<'a, 'b> = (usize, Mode, &'a Doc<'b>);
+type Action<'a, 'b, A> = (usize, Mode, &'a Doc<'b, A>);
 
 /// Pretty print a doc.
 ///
@@ -36,27 +37,31 @@ impl<'o> Printer<'o> {
         Self { options, cols: 0 }
     }
 
-    fn print_to<'a, 'b>(&mut self, init_action: Action<'a, 'b>, out: &mut String) -> bool {
+    fn print_to<'a, 'b, A>(&mut self, init_action: Action<'a, 'b, A>, out: &mut String) -> bool
+    where
+        A: Allocator,
+    {
         let line_break = match self.options.line_break {
             LineBreak::Lf => "\n",
             LineBreak::Crlf => "\r\n",
             LineBreak::Cr => "\r",
         };
+        let allocator = init_action.2.allocator;
 
-        let mut actions = Vec::with_capacity(128);
+        let mut actions = Vec::with_capacity_in(128, allocator);
         actions.push(init_action);
 
-        let mut fitting_actions = Vec::with_capacity(64);
+        let mut fitting_actions = Vec::with_capacity_in(64, allocator);
         let mut fits = true;
 
         while let Some((indent, mode, doc)) = actions.pop() {
-            match doc {
-                Doc::Nil => {}
-                Doc::Alt(doc_flat, doc_break) => match mode {
+            match &doc.kind {
+                DocKind::Nil => {}
+                DocKind::Alt(doc_flat, doc_break) => match mode {
                     Mode::Flat => actions.push((indent, mode, doc_flat)),
                     Mode::Break => actions.push((indent, mode, doc_break)),
                 },
-                Doc::Union(attempt, alternate) => {
+                DocKind::Union(attempt, alternate) => {
                     let original_cols = self.cols;
 
                     let mut buf = String::new();
@@ -67,7 +72,7 @@ impl<'o> Printer<'o> {
                         actions.push((indent, mode, alternate));
                     }
                 }
-                Doc::Nest(offset, nest) => match nest {
+                DocKind::Nest(offset, nest) => match nest {
                     Nest::Vec(docs) => {
                         actions.extend(docs.iter().map(|doc| (indent + offset, mode, doc)).rev());
                     }
@@ -76,17 +81,17 @@ impl<'o> Printer<'o> {
                     }
                     Nest::Box(doc) => actions.push((indent + offset, mode, &**doc)),
                 },
-                Doc::Text(text) => {
+                DocKind::Text(text) => {
                     self.cols += measure_text_width(text);
                     out.push_str(text);
                     fits &= self.cols <= self.options.width;
                 }
-                Doc::Char(c) => {
+                DocKind::Char(c) => {
                     self.cols += c.len_utf8();
                     out.push(*c);
                     fits &= self.cols <= self.options.width;
                 }
-                Doc::NewLine => {
+                DocKind::NewLine => {
                     self.cols = indent;
                     out.reserve(indent + 2);
                     out.push_str(line_break);
@@ -107,11 +112,11 @@ impl<'o> Printer<'o> {
                     }
                     fits &= self.cols <= self.options.width;
                 }
-                Doc::EmptyLine => {
+                DocKind::EmptyLine => {
                     out.push_str(line_break);
                     self.cols = 0;
                 }
-                Doc::Break(space, offset) => {
+                DocKind::Break(space, offset) => {
                     match mode {
                         Mode::Flat => {
                             if *space {
@@ -142,7 +147,7 @@ impl<'o> Printer<'o> {
                     };
                     fits &= self.cols <= self.options.width;
                 }
-                Doc::Group(docs) => match mode {
+                DocKind::Group(docs) => match mode {
                     Mode::Flat => {
                         actions.extend(docs.iter().map(|doc| (indent, Mode::Flat, doc)).rev());
                     }
@@ -162,10 +167,10 @@ impl<'o> Printer<'o> {
                         actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
                     }
                 },
-                Doc::List(docs) => {
+                DocKind::List(docs) => {
                     actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
                 }
-                Doc::Slice(docs) => {
+                DocKind::Slice(docs) => {
                     actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
                 }
             }
@@ -181,29 +186,32 @@ impl<'o> Printer<'o> {
 /// it just simply attempts to put the whole group and the rest actions into current line.
 /// After that, if current column is still less than width limitation,
 /// we can feel sure that this group can be put on current line without line breaks.
-fn fitting<'a, 'b>(
-    fitting_actions: &mut Vec<Action<'a, 'b>>,
-    mut group_actions: impl Iterator<Item = Action<'a, 'b>>,
-    mut best_actions: impl Iterator<Item = Action<'a, 'b>>,
+fn fitting<'a, 'b, A>(
+    fitting_actions: &mut Vec<Action<'a, 'b, A>, &A>,
+    mut group_actions: impl Iterator<Item = Action<'a, 'b, A>>,
+    mut best_actions: impl Iterator<Item = Action<'a, 'b, A>>,
     mut cols: usize,
     width: usize,
-) -> bool {
+) -> bool
+where
+    A: Allocator,
+{
     while let Some((indent, mode, doc)) = fitting_actions
         .pop()
         .or_else(|| group_actions.next())
         .or_else(|| best_actions.next())
     {
-        match doc {
-            Doc::Nil => {}
-            Doc::Alt(doc_flat, doc_break) => match mode {
+        match &doc.kind {
+            DocKind::Nil => {}
+            DocKind::Alt(doc_flat, doc_break) => match mode {
                 Mode::Flat => fitting_actions.push((indent, mode, doc_flat)),
                 Mode::Break => fitting_actions.push((indent, mode, doc_break)),
             },
-            Doc::Union(attempt, alternate) => match mode {
+            DocKind::Union(attempt, alternate) => match mode {
                 Mode::Flat => fitting_actions.push((indent, mode, attempt)),
                 Mode::Break => fitting_actions.push((indent, mode, alternate)),
             },
-            Doc::Nest(offset, nest) => match nest {
+            DocKind::Nest(offset, nest) => match nest {
                 Nest::Vec(docs) => {
                     fitting_actions
                         .extend(docs.iter().map(|doc| (indent + offset, mode, doc)).rev());
@@ -214,13 +222,13 @@ fn fitting<'a, 'b>(
                 }
                 Nest::Box(doc) => fitting_actions.push((indent + offset, mode, doc)),
             },
-            Doc::Text(text) => {
+            DocKind::Text(text) => {
                 cols += measure_text_width(text);
             }
-            Doc::Char(c) => {
+            DocKind::Char(c) => {
                 cols += c.len_utf8();
             }
-            Doc::Break(space, _) => match mode {
+            DocKind::Break(space, _) => match mode {
                 Mode::Flat => {
                     if *space {
                         cols += 1;
@@ -228,17 +236,17 @@ fn fitting<'a, 'b>(
                 }
                 Mode::Break => return true,
             },
-            Doc::NewLine | Doc::EmptyLine => {
+            DocKind::NewLine | DocKind::EmptyLine => {
                 // https://github.com/Marwes/pretty.rs/blob/83021205d557d77731d404cd40b37b105ab762c7/src/render.rs#L381
                 return matches!(mode, Mode::Break);
             }
-            Doc::Group(docs) => {
+            DocKind::Group(docs) => {
                 fitting_actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
             }
-            Doc::List(docs) => {
+            DocKind::List(docs) => {
                 fitting_actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
             }
-            Doc::Slice(docs) => {
+            DocKind::Slice(docs) => {
                 fitting_actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
             }
         }

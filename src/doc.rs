@@ -1,55 +1,42 @@
-use std::borrow::Cow;
+use std::alloc::{Allocator, Global};
+use std::{borrow::Cow, slice::Iter};
 
 #[derive(Clone, Debug)]
 /// The data structure that describes about pretty printing.
-///
-/// You should avoid using variants on this enum;
-/// instead, use helper functions on this enum.
-pub enum Doc<'a> {
-    #[doc(hidden)]
-    Nil,
+pub struct Doc<'a, A = Global>
+where
+    A: Allocator,
+{
+    pub(crate) kind: DocKind<'a, A>,
+    pub(crate) allocator: &'a A,
+}
 
-    #[doc(hidden)]
+#[derive(Clone, Debug)]
+pub(crate) enum DocKind<'a, A>
+where
+    A: Allocator,
+{
+    Nil,
     /// The first component is for "flat" mode;
     /// the second component is for "break" mode.
-    Alt(Box<Doc<'a>>, Box<Doc<'a>>),
-
-    #[doc(hidden)]
+    Alt(Box<Doc<'a, A>, &'a A>, Box<Doc<'a, A>, &'a A>),
     /// Try printing the first doc.
     /// If it exceeds the width limitation, print the second doc.
-    Union(Box<Doc<'a>>, Box<Doc<'a>>),
-
-    #[doc(hidden)]
-    Nest(usize, Nest<'a>),
-
-    #[doc(hidden)]
+    Union(Box<Doc<'a, A>, &'a A>, Box<Doc<'a, A>, &'a A>),
+    Nest(usize, Nest<'a, A>),
     Text(Cow<'a, str>),
-
-    #[doc(hidden)]
     Char(char),
-
-    #[doc(hidden)]
     NewLine,
-
-    #[doc(hidden)]
     EmptyLine,
-
-    #[doc(hidden)]
     /// The first component is whether a space or nothing will be printed when it can be put on a single line;
     /// the second component is the number of offset if it will be broken into different lines.
     Break(bool, usize),
-
-    #[doc(hidden)]
-    Group(Cow<'a, [Doc<'a>]>),
-
-    #[doc(hidden)]
-    List(Vec<Doc<'a>>),
-
-    #[doc(hidden)]
-    Slice(&'a [Doc<'a>]),
+    Group(Seq<'a, A>),
+    List(Vec<Doc<'a, A>, &'a A>),
+    Slice(&'a [Doc<'a, A>]),
 }
 
-impl<'a> Doc<'a> {
+impl<'a> Doc<'a, Global> {
     #[inline]
     /// Insert a piece of text. It **must not** contain line breaks.
     ///
@@ -63,7 +50,10 @@ impl<'a> Doc<'a> {
     /// assert_eq!("code", &print(&doc, &Default::default()));
     /// ```
     pub fn text(s: impl Into<Cow<'a, str>>) -> Doc<'a> {
-        Doc::Text(s.into())
+        Doc {
+            kind: DocKind::Text(s.into()),
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -76,7 +66,10 @@ impl<'a> Doc<'a> {
     /// assert_eq!("c", &print(&doc, &Default::default()));
     /// ```
     pub fn char(c: char) -> Doc<'a> {
-        Doc::Char(c)
+        Doc {
+            kind: DocKind::Char(c),
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -89,7 +82,10 @@ impl<'a> Doc<'a> {
     /// assert!(print(&doc, &Default::default()).is_empty());
     /// ```
     pub fn nil() -> Doc<'a> {
-        Doc::Nil
+        Doc {
+            kind: DocKind::Nil,
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -102,7 +98,10 @@ impl<'a> Doc<'a> {
     /// assert_eq!(" ", &print(&doc, &Default::default()));
     /// ```
     pub fn space() -> Doc<'a> {
-        Doc::Char(' ')
+        Doc {
+            kind: DocKind::Char(' '),
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -129,7 +128,10 @@ impl<'a> Doc<'a> {
     /// assert_eq!("fn(\n\n", &print(&doc, &Default::default()));
     /// ```
     pub fn hard_line() -> Doc<'a> {
-        Doc::NewLine
+        Doc {
+            kind: DocKind::NewLine,
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -171,7 +173,13 @@ impl<'a> Doc<'a> {
     /// );
     /// ```
     pub fn soft_line() -> Doc<'a> {
-        Doc::Group((&[Doc::Break(true, 0)]).into())
+        Doc {
+            kind: DocKind::Group(Seq::Slice(&[Doc {
+                kind: DocKind::Break(true, 0),
+                allocator: &Global,
+            }])),
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -212,7 +220,10 @@ impl<'a> Doc<'a> {
     /// );
     /// ```
     pub fn empty_line() -> Doc<'a> {
-        Doc::EmptyLine
+        Doc {
+            kind: DocKind::EmptyLine,
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -225,7 +236,14 @@ impl<'a> Doc<'a> {
     /// assert_eq!("abc", &print(&doc, &Default::default()));
     /// ```
     pub fn list(docs: Vec<Doc<'a>>) -> Doc<'a> {
-        Doc::List(docs)
+        let (ptr, len, cap, _) = docs.into_parts_with_allocator();
+        // SAFETY: ptr, len, cap come from the same original Vec,
+        // and `&Global` is same as `Global` which is the global allocator.
+        let docs = unsafe { Vec::from_parts_in(ptr, len, cap, &Global) };
+        Doc {
+            kind: DocKind::List(docs),
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -240,7 +258,10 @@ impl<'a> Doc<'a> {
     /// assert_eq!("abc", &print(&Doc::slice(&docs), &Default::default()));
     /// ```
     pub fn slice(docs: &'a [Doc<'a>]) -> Doc<'a> {
-        Doc::Slice(docs)
+        Doc {
+            kind: DocKind::Slice(docs),
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -290,7 +311,10 @@ impl<'a> Doc<'a> {
     /// );
     /// ```
     pub fn line_or_space() -> Doc<'a> {
-        Doc::Break(true, 0)
+        Doc {
+            kind: DocKind::Break(true, 0),
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -338,7 +362,10 @@ impl<'a> Doc<'a> {
     /// );
     /// ```
     pub fn line_or_nil() -> Doc<'a> {
-        Doc::Break(false, 0)
+        Doc {
+            kind: DocKind::Break(false, 0),
+            allocator: &Global,
+        }
     }
 
     #[inline]
@@ -389,7 +416,14 @@ impl<'a> Doc<'a> {
     /// assert_eq!("function(\narg,\n)", &print(&doc, &options));
     /// ```
     pub fn flat_or_break(doc_flat: Doc<'a>, doc_break: Doc<'a>) -> Doc<'a> {
-        Doc::Alt(Box::new(doc_flat), Box::new(doc_break))
+        let allocator = doc_flat.allocator;
+        Doc {
+            kind: DocKind::Alt(
+                Box::new_in(doc_flat, allocator),
+                Box::new_in(doc_break, allocator),
+            ),
+            allocator,
+        }
     }
 
     #[inline]
@@ -475,7 +509,14 @@ impl<'a> Doc<'a> {
     /// }", &print(&doc, &options));
     /// ```
     pub fn union(self, alternate: Doc<'a>) -> Doc<'a> {
-        Doc::Union(Box::new(self), Box::new(alternate))
+        let allocator = self.allocator;
+        Doc {
+            kind: DocKind::Union(
+                Box::new_in(self, allocator),
+                Box::new_in(alternate, allocator),
+            ),
+            allocator,
+        }
     }
 
     #[inline]
@@ -497,12 +538,18 @@ impl<'a> Doc<'a> {
     /// assert_eq!("code", &print(&doc, &Default::default()));
     /// ```
     pub fn group(self) -> Doc<'a> {
-        match self {
-            Doc::List(list) => Doc::Group(list.into()),
-            Doc::Slice(slice) => Doc::Group(slice.into()),
-            Doc::Group(..) => self,
-            doc => Doc::Group(vec![doc].into()),
-        }
+        let allocator = self.allocator;
+        let kind = match self.kind {
+            DocKind::List(list) => DocKind::Group(Seq::Vec(list)),
+            DocKind::Slice(slice) => DocKind::Group(Seq::Slice(slice)),
+            DocKind::Group(..) => self.kind,
+            kind => {
+                let mut docs = Vec::with_capacity_in(1, allocator);
+                docs.push(Doc { kind, allocator });
+                DocKind::Group(Seq::Vec(docs))
+            }
+        };
+        Doc { kind, allocator }
     }
 
     #[inline]
@@ -515,28 +562,45 @@ impl<'a> Doc<'a> {
     /// assert_eq!("abc", &print(&doc, &Default::default()));
     /// ```
     pub fn append(self, other: Doc<'a>) -> Doc<'a> {
-        match (self, other) {
-            (Doc::Nil, other) => other,
-            (this, Doc::Nil) => this,
-            (Doc::List(mut docs), Doc::List(mut other)) => {
+        let allocator = self.allocator;
+        let kind = match (self.kind, other.kind) {
+            (DocKind::Nil, other) => other,
+            (this, DocKind::Nil) => this,
+            (DocKind::List(mut docs), DocKind::List(mut other)) => {
                 docs.append(&mut other);
-                Doc::List(docs)
+                DocKind::List(docs)
             }
-            (Doc::List(mut docs), other) => {
-                docs.push(other);
-                Doc::List(docs)
+            (DocKind::List(mut docs), other) => {
+                docs.push(Doc {
+                    kind: other,
+                    allocator,
+                });
+                DocKind::List(docs)
             }
-            (this, Doc::List(mut docs)) => {
-                docs.insert(0, this);
-                Doc::List(docs)
+            (this, DocKind::List(mut docs)) => {
+                docs.insert(
+                    0,
+                    Doc {
+                        kind: this,
+                        allocator,
+                    },
+                );
+                DocKind::List(docs)
             }
             (this, other) => {
-                let mut docs = Vec::with_capacity(4);
-                docs.push(this);
-                docs.push(other);
-                Doc::List(docs)
+                let mut docs = Vec::with_capacity_in(4, allocator);
+                docs.push(Doc {
+                    kind: this,
+                    allocator,
+                });
+                docs.push(Doc {
+                    kind: other,
+                    allocator,
+                });
+                DocKind::List(docs)
             }
-        }
+        };
+        Doc { kind, allocator }
     }
 
     #[inline]
@@ -549,13 +613,19 @@ impl<'a> Doc<'a> {
     /// assert_eq!("abc", &print(&doc, &Default::default()));
     /// ```
     pub fn concat(self, iter: impl Iterator<Item = Doc<'a>>) -> Doc<'a> {
-        let mut current = if let Doc::List(docs) = self {
+        let allocator = self.allocator;
+        let mut current = if let DocKind::List(docs) = self.kind {
             docs
         } else {
-            vec![self]
+            let mut docs = Vec::with_capacity_in(1, allocator);
+            docs.push(self);
+            docs
         };
         current.extend(iter);
-        Doc::List(current)
+        Doc {
+            kind: DocKind::List(current),
+            allocator,
+        }
     }
 
     #[inline]
@@ -572,19 +642,49 @@ impl<'a> Doc<'a> {
     /// assert_eq!("code", &print(&doc, &Default::default()));
     /// ```
     pub fn nest(self, size: usize) -> Doc<'a> {
-        match self {
-            Doc::Break(a, b) => Doc::Break(a, b + size),
-            Doc::List(list) => Doc::Nest(size, Nest::Vec(list)),
-            Doc::Slice(slice) => Doc::Nest(size, Nest::Slice(slice)),
-            doc => Doc::Nest(size, Nest::Box(Box::new(doc))),
-        }
+        let allocator = self.allocator;
+        let kind = match self.kind {
+            DocKind::Break(a, b) => DocKind::Break(a, b + size),
+            DocKind::List(list) => DocKind::Nest(size, Nest::Vec(list)),
+            DocKind::Slice(slice) => DocKind::Nest(size, Nest::Slice(slice)),
+            kind => DocKind::Nest(
+                size,
+                Nest::Box(Box::new_in(Doc { kind, allocator }, allocator)),
+            ),
+        };
+        Doc { kind, allocator }
     }
 }
 
 #[derive(Clone, Debug)]
 /// Wrapper type to avoid creating redundant `Box` on `Vec<Doc>` or `&[Doc]`.
-pub enum Nest<'a> {
-    Vec(Vec<Doc<'a>>),
-    Slice(&'a [Doc<'a>]),
-    Box(Box<Doc<'a>>),
+pub(crate) enum Nest<'a, A>
+where
+    A: Allocator,
+{
+    Vec(Vec<Doc<'a, A>, &'a A>),
+    Slice(&'a [Doc<'a, A>]),
+    Box(Box<Doc<'a, A>, &'a A>),
+}
+
+#[derive(Clone, Debug)]
+/// Wrapper type for unifying `Vec<Doc>` and `&[Doc]`.
+pub(crate) enum Seq<'a, A>
+where
+    A: Allocator,
+{
+    Vec(Vec<Doc<'a, A>, &'a A>),
+    Slice(&'a [Doc<'a, A>]),
+}
+impl<'a, A> Seq<'a, A>
+where
+    A: Allocator,
+{
+    #[inline]
+    pub fn iter(&self) -> Iter<'_, Doc<'a, A>> {
+        match self {
+            Seq::Vec(docs) => docs.iter(),
+            Seq::Slice(docs) => docs.iter(),
+        }
+    }
 }
