@@ -50,10 +50,7 @@ impl<'a> Doc<'a, Global> {
     /// assert_eq!("code", &print(&doc, &Default::default()));
     /// ```
     pub fn text(s: impl Into<Cow<'a, str>>) -> Doc<'a> {
-        Doc {
-            kind: DocKind::Text(s.into()),
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.text(s)
     }
 
     #[inline]
@@ -66,10 +63,7 @@ impl<'a> Doc<'a, Global> {
     /// assert_eq!("c", &print(&doc, &Default::default()));
     /// ```
     pub fn char(c: char) -> Doc<'a> {
-        Doc {
-            kind: DocKind::Char(c),
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.char(c)
     }
 
     #[inline]
@@ -82,10 +76,7 @@ impl<'a> Doc<'a, Global> {
     /// assert!(print(&doc, &Default::default()).is_empty());
     /// ```
     pub fn nil() -> Doc<'a> {
-        Doc {
-            kind: DocKind::Nil,
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.nil()
     }
 
     #[inline]
@@ -98,10 +89,7 @@ impl<'a> Doc<'a, Global> {
     /// assert_eq!(" ", &print(&doc, &Default::default()));
     /// ```
     pub fn space() -> Doc<'a> {
-        Doc {
-            kind: DocKind::Char(' '),
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.space()
     }
 
     #[inline]
@@ -128,10 +116,7 @@ impl<'a> Doc<'a, Global> {
     /// assert_eq!("fn(\n\n", &print(&doc, &Default::default()));
     /// ```
     pub fn hard_line() -> Doc<'a> {
-        Doc {
-            kind: DocKind::NewLine,
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.hard_line()
     }
 
     #[inline]
@@ -173,13 +158,7 @@ impl<'a> Doc<'a, Global> {
     /// );
     /// ```
     pub fn soft_line() -> Doc<'a> {
-        Doc {
-            kind: DocKind::Group(Seq::Slice(&[Doc {
-                kind: DocKind::Break(true, 0),
-                allocator: &Global,
-            }])),
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.soft_line()
     }
 
     #[inline]
@@ -220,10 +199,7 @@ impl<'a> Doc<'a, Global> {
     /// );
     /// ```
     pub fn empty_line() -> Doc<'a> {
-        Doc {
-            kind: DocKind::EmptyLine,
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.empty_line()
     }
 
     #[inline]
@@ -240,10 +216,7 @@ impl<'a> Doc<'a, Global> {
         // SAFETY: ptr, len, cap come from the same original Vec,
         // and `&Global` is same as `Global` which is the global allocator.
         let docs = unsafe { Vec::from_parts_in(ptr, len, cap, &Global) };
-        Doc {
-            kind: DocKind::List(docs),
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.list(docs)
     }
 
     #[inline]
@@ -258,10 +231,7 @@ impl<'a> Doc<'a, Global> {
     /// assert_eq!("abc", &print(&Doc::slice(&docs), &Default::default()));
     /// ```
     pub fn slice(docs: &'a [Doc<'a>]) -> Doc<'a> {
-        Doc {
-            kind: DocKind::Slice(docs),
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.slice(docs)
     }
 
     #[inline]
@@ -311,10 +281,7 @@ impl<'a> Doc<'a, Global> {
     /// );
     /// ```
     pub fn line_or_space() -> Doc<'a> {
-        Doc {
-            kind: DocKind::Break(true, 0),
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.line_or_space()
     }
 
     #[inline]
@@ -362,12 +329,14 @@ impl<'a> Doc<'a, Global> {
     /// );
     /// ```
     pub fn line_or_nil() -> Doc<'a> {
-        Doc {
-            kind: DocKind::Break(false, 0),
-            allocator: &Global,
-        }
+        GLOBAL_PRODUCER.line_or_nil()
     }
+}
 
+impl<'a, A> Doc<'a, A>
+where
+    A: Allocator,
+{
     #[inline]
     /// Apply `doc_flat` when it can be put on a single line,
     /// otherwise apply `doc_break`.
@@ -415,7 +384,7 @@ impl<'a> Doc<'a, Global> {
     /// };
     /// assert_eq!("function(\narg,\n)", &print(&doc, &options));
     /// ```
-    pub fn flat_or_break(doc_flat: Doc<'a>, doc_break: Doc<'a>) -> Doc<'a> {
+    pub fn flat_or_break(doc_flat: Doc<'a, A>, doc_break: Doc<'a, A>) -> Doc<'a, A> {
         let allocator = doc_flat.allocator;
         Doc {
             kind: DocKind::Alt(
@@ -425,12 +394,7 @@ impl<'a> Doc<'a, Global> {
             allocator,
         }
     }
-}
 
-impl<'a, A> Doc<'a, A>
-where
-    A: Allocator,
-{
     #[inline]
     /// Try applying the current doc. If it exceeds the width limitation, apply the `alternate` doc.
     ///
@@ -690,6 +654,132 @@ where
         match self {
             Seq::Vec(docs) => docs.iter(),
             Seq::Slice(docs) => docs.iter(),
+        }
+    }
+}
+
+static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer::new(&Global);
+
+/// Producer for creating docs with a custom allocator.
+pub struct DocProducer<'a, A>
+where
+    A: Allocator,
+{
+    allocator: &'a A,
+    soft_line_inner: [Doc<'a, A>; 1],
+}
+impl<'a, A> DocProducer<'a, A>
+where
+    A: Allocator,
+{
+    #[inline]
+    /// Create a producer with the given allocator.
+    pub const fn new(allocator: &'a A) -> Self {
+        Self {
+            allocator,
+            soft_line_inner: [Doc {
+                kind: DocKind::Break(true, 0),
+                allocator,
+            }],
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::text`] but with custom allocator.
+    pub fn text(&self, s: impl Into<Cow<'a, str>>) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::Text(s.into()),
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::char`] but with custom allocator.
+    pub fn char(&self, c: char) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::Char(c),
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::nil`] but with custom allocator.
+    pub fn nil(&self) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::Nil,
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::space`] but with custom allocator.
+    pub fn space(&self) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::Char(' '),
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::hard_line`] but with custom allocator.
+    pub fn hard_line(&self) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::NewLine,
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::soft_line`] but with custom allocator.
+    pub fn soft_line(&'a self) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::Group(Seq::Slice(&self.soft_line_inner)),
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::empty_line`] but with custom allocator.
+    pub fn empty_line(&self) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::EmptyLine,
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::list`] but with custom allocator.
+    pub fn list(&self, docs: Vec<Doc<'a, A>, &'a A>) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::List(docs),
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::slice`] but with custom allocator.
+    pub fn slice(&self, docs: &'a [Doc<'a, A>]) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::Slice(docs),
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::line_or_space`] but with custom allocator.
+    pub fn line_or_space(&self) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::Break(true, 0),
+            allocator: self.allocator,
+        }
+    }
+
+    #[inline]
+    /// Like [`Doc::line_or_nil`] but with custom allocator.
+    pub fn line_or_nil(&self) -> Doc<'a, A> {
+        Doc {
+            kind: DocKind::Break(false, 0),
+            allocator: self.allocator,
         }
     }
 }
