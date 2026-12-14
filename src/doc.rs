@@ -425,7 +425,12 @@ impl<'a> Doc<'a, Global> {
             allocator,
         }
     }
+}
 
+impl<'a, A> Doc<'a, A>
+where
+    A: Allocator,
+{
     #[inline]
     /// Try applying the current doc. If it exceeds the width limitation, apply the `alternate` doc.
     ///
@@ -508,7 +513,7 @@ impl<'a> Doc<'a, Global> {
     ///     })
     /// }", &print(&doc, &options));
     /// ```
-    pub fn union(self, alternate: Doc<'a>) -> Doc<'a> {
+    pub fn union(self, alternate: Doc<'a, A>) -> Doc<'a, A> {
         let allocator = self.allocator;
         Doc {
             kind: DocKind::Union(
@@ -537,7 +542,7 @@ impl<'a> Doc<'a, Global> {
     /// let doc = Doc::text("code").group();
     /// assert_eq!("code", &print(&doc, &Default::default()));
     /// ```
-    pub fn group(self) -> Doc<'a> {
+    pub fn group(self) -> Doc<'a, A> {
         let allocator = self.allocator;
         let kind = match self.kind {
             DocKind::List(list) => DocKind::Group(Seq::Vec(list)),
@@ -561,7 +566,7 @@ impl<'a> Doc<'a, Global> {
     /// let doc = Doc::text("a").append(Doc::text("b")).append(Doc::text("c"));
     /// assert_eq!("abc", &print(&doc, &Default::default()));
     /// ```
-    pub fn append(self, other: Doc<'a>) -> Doc<'a> {
+    pub fn append(self, other: Doc<'a, A>) -> Doc<'a, A> {
         let allocator = self.allocator;
         let kind = match (self.kind, other.kind) {
             (DocKind::Nil, other) => other,
@@ -612,7 +617,7 @@ impl<'a> Doc<'a, Global> {
     /// let doc = Doc::text("a").concat(vec![Doc::text("b"), Doc::text("c")].into_iter());
     /// assert_eq!("abc", &print(&doc, &Default::default()));
     /// ```
-    pub fn concat(self, iter: impl Iterator<Item = Doc<'a>>) -> Doc<'a> {
+    pub fn concat(self, iter: impl Iterator<Item = Doc<'a, A>>) -> Doc<'a, A> {
         let allocator = self.allocator;
         let mut current = if let DocKind::List(docs) = self.kind {
             docs
@@ -641,7 +646,7 @@ impl<'a> Doc<'a, Global> {
     /// let doc = Doc::text("code").nest(2);
     /// assert_eq!("code", &print(&doc, &Default::default()));
     /// ```
-    pub fn nest(self, size: usize) -> Doc<'a> {
+    pub fn nest(self, size: usize) -> Doc<'a, A> {
         let allocator = self.allocator;
         let kind = match self.kind {
             DocKind::Break(a, b) => DocKind::Break(a, b + size),
