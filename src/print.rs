@@ -18,7 +18,10 @@ type Action<'a, 'b, A> = (usize, Mode, &'a Doc<'b, A>);
 /// ## Panics
 ///
 /// Panics if `options.tab_size` is `0`.
-pub fn print<'a, 'b>(doc: &'a Doc<'b>, options: &PrintOptions) -> String {
+pub fn print<'a, 'b, A>(doc: &'a Doc<'b, A>, options: &PrintOptions) -> String
+where
+    A: Allocator,
+{
     assert!(options.tab_size > 0);
 
     let mut printer = Printer::new(options);

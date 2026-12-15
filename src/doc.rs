@@ -667,7 +667,7 @@ static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer::new(&Global)
 ///
 /// ```
 /// # use std::{alloc::{Allocator, AllocError, Layout}, ptr::NonNull};
-/// use tiny_pretty::{Doc, DocProducer};
+/// use tiny_pretty::{Doc, DocProducer, PrintOptions, print};
 ///
 /// struct MyAllocator;
 /// # unsafe impl Allocator for MyAllocator {
@@ -681,6 +681,11 @@ static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer::new(&Global)
 ///
 /// fn build_doc<'a>(dp: &'a DocProducer<'a, MyAllocator>) -> Doc<'a, MyAllocator> {
 ///     dp.char('a').append(dp.soft_line()).append(dp.char('b'))
+/// }
+/// fn print_doc() -> String {
+///     let dp = DocProducer::new(&MyAllocator);
+///     let doc = build_doc(&dp);
+///     print(&doc, &PrintOptions::default())
 /// }
 /// ```
 pub struct DocProducer<'a, A>
