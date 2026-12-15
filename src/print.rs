@@ -49,7 +49,7 @@ impl<'o> Printer<'o> {
             LineBreak::Crlf => "\r\n",
             LineBreak::Cr => "\r",
         };
-        let allocator = init_action.2.allocator;
+        let allocator = &init_action.2.allocator;
 
         let mut actions = Vec::with_capacity_in(128, allocator);
         actions.push(init_action);

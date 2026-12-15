@@ -11,7 +11,7 @@ where
     A: Allocator,
 {
     pub(crate) kind: DocKind<'a, A>,
-    pub(crate) allocator: &'a A,
+    pub(crate) allocator: A,
 }
 
 #[derive(Clone, Debug)]
@@ -22,10 +22,10 @@ where
     Nil,
     /// The first component is for "flat" mode;
     /// the second component is for "break" mode.
-    Alt(Box<Doc<'a, A>, &'a A>, Box<Doc<'a, A>, &'a A>),
+    Alt(Box<Doc<'a, A>, A>, Box<Doc<'a, A>, A>),
     /// Try printing the first doc.
     /// If it exceeds the width limitation, print the second doc.
-    Union(Box<Doc<'a, A>, &'a A>, Box<Doc<'a, A>, &'a A>),
+    Union(Box<Doc<'a, A>, A>, Box<Doc<'a, A>, A>),
     Nest(usize, Nest<'a, A>),
     Text(Cow<'a, str>),
     Char(char),
@@ -35,7 +35,7 @@ where
     /// the second component is the number of offset if it will be broken into different lines.
     Break(bool, usize),
     Group(Seq<'a, A>),
-    List(Vec<Doc<'a, A>, &'a A>),
+    List(Vec<Doc<'a, A>, A>),
     Slice(&'a [Doc<'a, A>]),
 }
 
@@ -215,10 +215,6 @@ impl<'a> Doc<'a, Global> {
     /// assert_eq!("abc", &print(&doc, &Default::default()));
     /// ```
     pub fn list(docs: Vec<Doc<'a>>) -> Doc<'a> {
-        let (ptr, len, cap, _) = docs.into_parts_with_allocator();
-        // SAFETY: ptr, len, cap come from the same original Vec,
-        // and `&Global` is same as `Global` which is the global allocator.
-        let docs = unsafe { Vec::from_parts_in(ptr, len, cap, &Global) };
         GLOBAL_PRODUCER.list(docs)
     }
 
@@ -338,7 +334,7 @@ impl<'a> Doc<'a, Global> {
 
 impl<'a, A> Doc<'a, A>
 where
-    A: Allocator,
+    A: Allocator + Clone,
 {
     #[inline]
     /// Apply `doc_flat` when it can be put on a single line,
@@ -388,11 +384,11 @@ where
     /// assert_eq!("function(\narg,\n)", &print(&doc, &options));
     /// ```
     pub fn flat_or_break(doc_flat: Doc<'a, A>, doc_break: Doc<'a, A>) -> Doc<'a, A> {
-        let allocator = doc_flat.allocator;
+        let allocator = doc_flat.allocator.clone();
         Doc {
             kind: DocKind::Alt(
-                Box::new_in(doc_flat, allocator),
-                Box::new_in(doc_break, allocator),
+                Box::new_in(doc_flat, allocator.clone()),
+                Box::new_in(doc_break, allocator.clone()),
             ),
             allocator,
         }
@@ -481,11 +477,11 @@ where
     /// }", &print(&doc, &options));
     /// ```
     pub fn union(self, alternate: Doc<'a, A>) -> Doc<'a, A> {
-        let allocator = self.allocator;
+        let allocator = self.allocator.clone();
         Doc {
             kind: DocKind::Union(
-                Box::new_in(self, allocator),
-                Box::new_in(alternate, allocator),
+                Box::new_in(self, allocator.clone()),
+                Box::new_in(alternate, allocator.clone()),
             ),
             allocator,
         }
@@ -510,14 +506,17 @@ where
     /// assert_eq!("code", &print(&doc, &Default::default()));
     /// ```
     pub fn group(self) -> Doc<'a, A> {
-        let allocator = self.allocator;
+        let allocator = self.allocator.clone();
         let kind = match self.kind {
             DocKind::List(list) => DocKind::Group(Seq::Vec(list)),
             DocKind::Slice(slice) => DocKind::Group(Seq::Slice(slice)),
             DocKind::Group(..) => self.kind,
             kind => {
-                let mut docs = Vec::with_capacity_in(1, allocator);
-                docs.push(Doc { kind, allocator });
+                let mut docs = Vec::with_capacity_in(1, allocator.clone());
+                docs.push(Doc {
+                    kind,
+                    allocator: allocator.clone(),
+                });
                 DocKind::Group(Seq::Vec(docs))
             }
         };
@@ -534,7 +533,7 @@ where
     /// assert_eq!("abc", &print(&doc, &Default::default()));
     /// ```
     pub fn append(self, other: Doc<'a, A>) -> Doc<'a, A> {
-        let allocator = self.allocator;
+        let allocator = self.allocator.clone();
         let kind = match (self.kind, other.kind) {
             (DocKind::Nil, other) => other,
             (this, DocKind::Nil) => this,
@@ -545,7 +544,7 @@ where
             (DocKind::List(mut docs), other) => {
                 docs.push(Doc {
                     kind: other,
-                    allocator,
+                    allocator: allocator.clone(),
                 });
                 DocKind::List(docs)
             }
@@ -554,20 +553,20 @@ where
                     0,
                     Doc {
                         kind: this,
-                        allocator,
+                        allocator: allocator.clone(),
                     },
                 );
                 DocKind::List(docs)
             }
             (this, other) => {
-                let mut docs = Vec::with_capacity_in(4, allocator);
+                let mut docs = Vec::with_capacity_in(4, allocator.clone());
                 docs.push(Doc {
                     kind: this,
-                    allocator,
+                    allocator: allocator.clone(),
                 });
                 docs.push(Doc {
                     kind: other,
-                    allocator,
+                    allocator: allocator.clone(),
                 });
                 DocKind::List(docs)
             }
@@ -585,11 +584,11 @@ where
     /// assert_eq!("abc", &print(&doc, &Default::default()));
     /// ```
     pub fn concat(self, iter: impl Iterator<Item = Doc<'a, A>>) -> Doc<'a, A> {
-        let allocator = self.allocator;
+        let allocator = self.allocator.clone();
         let mut current = if let DocKind::List(docs) = self.kind {
             docs
         } else {
-            let mut docs = Vec::with_capacity_in(1, allocator);
+            let mut docs = Vec::with_capacity_in(1, allocator.clone());
             docs.push(self);
             docs
         };
@@ -614,14 +613,20 @@ where
     /// assert_eq!("code", &print(&doc, &Default::default()));
     /// ```
     pub fn nest(self, size: usize) -> Doc<'a, A> {
-        let allocator = self.allocator;
+        let allocator = self.allocator.clone();
         let kind = match self.kind {
             DocKind::Break(a, b) => DocKind::Break(a, b + size),
             DocKind::List(list) => DocKind::Nest(size, Nest::Vec(list)),
             DocKind::Slice(slice) => DocKind::Nest(size, Nest::Slice(slice)),
             kind => DocKind::Nest(
                 size,
-                Nest::Box(Box::new_in(Doc { kind, allocator }, allocator)),
+                Nest::Box(Box::new_in(
+                    Doc {
+                        kind,
+                        allocator: allocator.clone(),
+                    },
+                    allocator.clone(),
+                )),
             ),
         };
         Doc { kind, allocator }
@@ -634,9 +639,9 @@ pub(crate) enum Nest<'a, A>
 where
     A: Allocator,
 {
-    Vec(Vec<Doc<'a, A>, &'a A>),
+    Vec(Vec<Doc<'a, A>, A>),
     Slice(&'a [Doc<'a, A>]),
-    Box(Box<Doc<'a, A>, &'a A>),
+    Box(Box<Doc<'a, A>, A>),
 }
 
 #[derive(Clone, Debug)]
@@ -645,7 +650,7 @@ pub(crate) enum Seq<'a, A>
 where
     A: Allocator,
 {
-    Vec(Vec<Doc<'a, A>, &'a A>),
+    Vec(Vec<Doc<'a, A>, A>),
     Slice(&'a [Doc<'a, A>]),
 }
 impl<'a, A> Seq<'a, A>
@@ -661,7 +666,13 @@ where
     }
 }
 
-static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer::new(&Global);
+static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer {
+    allocator: Global,
+    soft_line_inner: [Doc {
+        kind: DocKind::Break(true, 0),
+        allocator: Global,
+    }],
+};
 
 /// Producer for creating docs with a custom allocator.
 ///
@@ -679,7 +690,7 @@ static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer::new(&Global)
 /// #     }
 /// # }
 ///
-/// fn build_doc<'a>(dp: &'a DocProducer<'a, MyAllocator>) -> Doc<'a, MyAllocator> {
+/// fn build_doc<'a>(dp: &'a DocProducer<'a, &'a MyAllocator>) -> Doc<'a, &'a MyAllocator> {
 ///     dp.char('a').append(dp.soft_line()).append(dp.char('b'))
 /// }
 /// fn print_doc() -> String {
@@ -692,18 +703,18 @@ pub struct DocProducer<'a, A>
 where
     A: Allocator,
 {
-    allocator: &'a A,
+    allocator: A,
     soft_line_inner: [Doc<'a, A>; 1],
 }
 impl<'a, A> DocProducer<'a, A>
 where
-    A: Allocator,
+    A: Allocator + Clone,
 {
     #[inline]
     /// Create a producer with the given allocator.
-    pub const fn new(allocator: &'a A) -> Self {
+    pub fn new(allocator: A) -> Self {
         Self {
-            allocator,
+            allocator: allocator.clone(),
             soft_line_inner: [Doc {
                 kind: DocKind::Break(true, 0),
                 allocator,
@@ -716,7 +727,7 @@ where
     pub fn text(&self, s: impl Into<Cow<'a, str>>) -> Doc<'a, A> {
         Doc {
             kind: DocKind::Text(s.into()),
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -725,7 +736,7 @@ where
     pub fn char(&self, c: char) -> Doc<'a, A> {
         Doc {
             kind: DocKind::Char(c),
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -734,7 +745,7 @@ where
     pub fn nil(&self) -> Doc<'a, A> {
         Doc {
             kind: DocKind::Nil,
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -743,7 +754,7 @@ where
     pub fn space(&self) -> Doc<'a, A> {
         Doc {
             kind: DocKind::Char(' '),
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -752,7 +763,7 @@ where
     pub fn hard_line(&self) -> Doc<'a, A> {
         Doc {
             kind: DocKind::NewLine,
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -761,7 +772,7 @@ where
     pub fn soft_line(&'a self) -> Doc<'a, A> {
         Doc {
             kind: DocKind::Group(Seq::Slice(&self.soft_line_inner)),
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -770,16 +781,16 @@ where
     pub fn empty_line(&self) -> Doc<'a, A> {
         Doc {
             kind: DocKind::EmptyLine,
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
     #[inline]
     /// Like [`Doc::list`] but with custom allocator.
-    pub fn list(&self, docs: Vec<Doc<'a, A>, &'a A>) -> Doc<'a, A> {
+    pub fn list(&self, docs: Vec<Doc<'a, A>, A>) -> Doc<'a, A> {
         Doc {
             kind: DocKind::List(docs),
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -788,7 +799,7 @@ where
     pub fn slice(&self, docs: &'a [Doc<'a, A>]) -> Doc<'a, A> {
         Doc {
             kind: DocKind::Slice(docs),
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -797,7 +808,7 @@ where
     pub fn line_or_space(&self) -> Doc<'a, A> {
         Doc {
             kind: DocKind::Break(true, 0),
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 
@@ -806,7 +817,7 @@ where
     pub fn line_or_nil(&self) -> Doc<'a, A> {
         Doc {
             kind: DocKind::Break(false, 0),
-            allocator: self.allocator,
+            allocator: self.allocator.clone(),
         }
     }
 }

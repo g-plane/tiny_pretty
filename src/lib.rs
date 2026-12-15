@@ -181,7 +181,7 @@
 //! use std::alloc::Global;
 //! use tiny_pretty::{DocProducer, PrintOptions, print};
 //!
-//! let dp = DocProducer::new(&Global); // replace with other allocator such as `&bumpalo::Bump`
+//! let dp = DocProducer::new(Global); // replace with other allocator such as `&bumpalo::Bump`
 //! let doc = dp.text("Hello,")
 //!     .append(dp.hard_line())
 //!     .append(dp.text("World"))
