@@ -170,6 +170,28 @@
 //! But sometimes for some Unicode characters, you may want the column to
 //! be close to width limitation as possible, though it will exceed visually.
 //! To achieve that, please enable the `unicode-width` feature gate.
+//!
+//! ## Custom Allocator
+//!
+//! By default, when calling [`Doc::append`] or [`Doc::concat`] it will use the global allocator.
+//! Sometimes you may want to specify a custom allocator such as arena allocator,
+//! you can use [`DocProducer`] for producing documents with a custom allocator.
+//!
+//! ```
+//! use std::alloc::Global;
+//! use tiny_pretty::{DocProducer, PrintOptions, print};
+//!
+//! let dp = DocProducer::new(&Global); // replace with other allocator such as `&bumpalo::Bump`
+//! let doc = dp.text("Hello,")
+//!     .append(dp.hard_line())
+//!     .append(dp.text("World"))
+//!     .append(dp.soft_line())
+//!     .append(dp.char('!'));
+//! assert_eq!(
+//!     &print(&doc, &PrintOptions::default()),
+//!     "Hello,\nWorld !"
+//! );
+//! ```
 
 mod doc;
 mod options;

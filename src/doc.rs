@@ -664,6 +664,25 @@ where
 static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer::new(&Global);
 
 /// Producer for creating docs with a custom allocator.
+///
+/// ```
+/// # use std::{alloc::{Allocator, AllocError, Layout}, ptr::NonNull};
+/// use tiny_pretty::{Doc, DocProducer};
+///
+/// struct MyAllocator;
+/// # unsafe impl Allocator for MyAllocator {
+/// #     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+/// #         todo!()
+/// #     }
+/// #     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+/// #         todo!()
+/// #     }
+/// # }
+///
+/// fn build_doc<'a>(dp: &'a DocProducer<'a, MyAllocator>) -> Doc<'a, MyAllocator> {
+///     dp.char('a').append(dp.soft_line()).append(dp.char('b'))
+/// }
+/// ```
 pub struct DocProducer<'a, A>
 where
     A: Allocator,
