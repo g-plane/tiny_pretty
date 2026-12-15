@@ -1,5 +1,8 @@
-use std::alloc::{Allocator, Global};
-use std::{borrow::Cow, slice::Iter};
+use std::{
+    alloc::{Allocator, Global},
+    borrow::Cow,
+    slice::Iter,
+};
 
 #[derive(Clone, Debug)]
 /// The data structure that describes about pretty printing.
