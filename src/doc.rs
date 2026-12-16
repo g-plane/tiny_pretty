@@ -144,7 +144,7 @@ impl<'a> Doc<'a, Global> {
     ///             Doc::text("bbbb"),
     ///             Doc::soft_line(),
     ///             Doc::text("cccc"),
-    ///         ]).group(),
+    ///         ]),
     ///         &options,
     ///     ),
     /// );
@@ -171,7 +171,18 @@ impl<'a> Doc<'a, Global> {
     ///             Doc::text("bbbb"),
     ///             Doc::soft_line(),
     ///             Doc::text("cccc"),
-    ///         ]).group().nest(2),
+    ///         ]).nest(2),
+    ///         &options,
+    ///     ),
+    /// );
+    ///
+    /// assert_eq!(
+    ///     "aaaaabbbbb\n",
+    ///     &print(
+    ///         &Doc::list(vec![
+    ///             Doc::text("aaaaabbbbb"),
+    ///             Doc::soft_line(),
+    ///         ]),
     ///         &options,
     ///     ),
     /// );

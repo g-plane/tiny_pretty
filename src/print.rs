@@ -207,6 +207,9 @@ where
     A: Allocator,
 {
     fitting_actions.clear();
+    if cols > width {
+        return false;
+    }
     while let Some((indent, mode, doc)) = fitting_actions
         .pop()
         .or_else(|| group_actions.next())
