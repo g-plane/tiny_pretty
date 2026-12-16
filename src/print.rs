@@ -123,7 +123,7 @@ impl<'o> Printer<'o> {
                     out.push_str(line_break);
                     self.cols = 0;
                 }
-                DocKind::Break(space, offset) => {
+                DocKind::Break(space) => {
                     match mode {
                         Mode::Flat => {
                             if *space {
@@ -132,7 +132,7 @@ impl<'o> Printer<'o> {
                             }
                         }
                         Mode::Break => {
-                            self.apply_new_line(indent + offset, line_break, out);
+                            self.apply_new_line(indent, line_break, out);
                         }
                     };
                     fits &= self.cols <= self.options.width;
@@ -242,7 +242,7 @@ where
             DocKind::Char(c) => {
                 cols += c.len_utf8();
             }
-            DocKind::Break(space, _) => match mode {
+            DocKind::Break(space) => match mode {
                 Mode::Flat => {
                     if *space {
                         cols += 1;

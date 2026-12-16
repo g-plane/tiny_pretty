@@ -32,9 +32,8 @@ where
     NewLine,
     SoftLine,
     EmptyLine,
-    /// The first component is whether a space or nothing will be printed when it can be put on a single line;
-    /// the second component is the number of offset if it will be broken into different lines.
-    Break(bool, usize),
+    /// whether a space or nothing will be printed when it can be put on a single line
+    Break(bool),
     Group(Seq<'a, A>),
     List(Vec<Doc<'a, A>, A>),
     Slice(&'a [Doc<'a, A>]),
@@ -642,7 +641,6 @@ where
     pub fn nest(self, size: usize) -> Doc<'a, A> {
         let allocator = self.allocator.clone();
         let kind = match self.kind {
-            DocKind::Break(a, b) => DocKind::Break(a, b + size),
             DocKind::List(list) => DocKind::Nest(size, Nest::Vec(list)),
             DocKind::Slice(slice) => DocKind::Nest(size, Nest::Slice(slice)),
             kind => DocKind::Nest(
@@ -821,7 +819,7 @@ where
     /// Like [`Doc::line_or_space`] but with custom allocator.
     pub fn line_or_space(&self) -> Doc<'a, A> {
         Doc {
-            kind: DocKind::Break(true, 0),
+            kind: DocKind::Break(true),
             allocator: self.allocator.clone(),
         }
     }
@@ -830,7 +828,7 @@ where
     /// Like [`Doc::line_or_nil`] but with custom allocator.
     pub fn line_or_nil(&self) -> Doc<'a, A> {
         Doc {
-            kind: DocKind::Break(false, 0),
+            kind: DocKind::Break(false),
             allocator: self.allocator.clone(),
         }
     }
