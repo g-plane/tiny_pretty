@@ -3,7 +3,7 @@ use crate::{
     doc::{Doc, DocKind, Nest},
     options::{LineBreak, PrintOptions},
 };
-use std::alloc::Allocator;
+use std::{alloc::Allocator, iter};
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -95,26 +95,30 @@ impl<'o> Printer<'o> {
                     fits &= self.cols <= self.options.width;
                 }
                 DocKind::NewLine => {
-                    self.cols = indent;
-                    out.reserve(indent + 2);
-                    out.push_str(line_break);
-                    match self.options.indent_kind {
-                        IndentKind::Space => {
-                            for _ in 0..indent {
-                                out.push(' ');
-                            }
-                        }
-                        IndentKind::Tab => {
-                            for _ in 0..indent / self.options.tab_size {
-                                out.push('\t');
-                            }
-                            for _ in 0..indent % self.options.tab_size {
-                                out.push(' ');
-                            }
-                        }
-                    }
+                    self.apply_new_line(indent, line_break, out);
                     fits &= self.cols <= self.options.width;
                 }
+                DocKind::SoftLine => match mode {
+                    Mode::Flat => {
+                        self.cols += 1;
+                        out.push(' ');
+                    }
+                    Mode::Break => {
+                        if fitting(
+                            &mut fitting_actions,
+                            iter::empty(),
+                            actions.iter().copied().rev(),
+                            self.cols + 1,
+                            self.options.width,
+                        ) {
+                            self.cols += 1;
+                            out.push(' ');
+                        } else {
+                            self.apply_new_line(indent, line_break, out);
+                        }
+                        fits &= self.cols <= self.options.width;
+                    }
+                },
                 DocKind::EmptyLine => {
                     out.push_str(line_break);
                     self.cols = 0;
@@ -128,24 +132,7 @@ impl<'o> Printer<'o> {
                             }
                         }
                         Mode::Break => {
-                            self.cols = indent + offset;
-                            out.push_str(line_break);
-                            out.reserve(self.cols);
-                            match self.options.indent_kind {
-                                IndentKind::Space => {
-                                    for _ in 0..self.cols {
-                                        out.push(' ');
-                                    }
-                                }
-                                IndentKind::Tab => {
-                                    for _ in 0..self.cols / self.options.tab_size {
-                                        out.push('\t');
-                                    }
-                                    for _ in 0..self.cols % self.options.tab_size {
-                                        out.push(' ');
-                                    }
-                                }
-                            }
+                            self.apply_new_line(indent + offset, line_break, out);
                         }
                     };
                     fits &= self.cols <= self.options.width;
@@ -155,7 +142,6 @@ impl<'o> Printer<'o> {
                         actions.extend(docs.iter().map(|doc| (indent, Mode::Flat, doc)).rev());
                     }
                     Mode::Break => {
-                        fitting_actions.clear();
                         let mode = if fitting(
                             &mut fitting_actions,
                             docs.iter().map(|doc| (indent, Mode::Flat, doc)).rev(),
@@ -181,6 +167,27 @@ impl<'o> Printer<'o> {
 
         fits
     }
+
+    fn apply_new_line(&mut self, indent: usize, line_break: &'static str, out: &mut String) {
+        self.cols = indent;
+        out.reserve(indent + 2);
+        out.push_str(line_break);
+        match self.options.indent_kind {
+            IndentKind::Space => {
+                for _ in 0..indent {
+                    out.push(' ');
+                }
+            }
+            IndentKind::Tab => {
+                for _ in 0..indent / self.options.tab_size {
+                    out.push('\t');
+                }
+                for _ in 0..indent % self.options.tab_size {
+                    out.push(' ');
+                }
+            }
+        }
+    }
 }
 
 /// Check if a group can be placed on single line.
@@ -199,6 +206,7 @@ fn fitting<'a, 'b, A>(
 where
     A: Allocator,
 {
+    fitting_actions.clear();
     while let Some((indent, mode, doc)) = fitting_actions
         .pop()
         .or_else(|| group_actions.next())
@@ -243,6 +251,10 @@ where
                 // https://github.com/Marwes/pretty.rs/blob/83021205d557d77731d404cd40b37b105ab762c7/src/render.rs#L381
                 return matches!(mode, Mode::Break);
             }
+            DocKind::SoftLine => match mode {
+                Mode::Flat => cols += 1,
+                Mode::Break => return true,
+            },
             DocKind::Group(docs) => {
                 fitting_actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
             }

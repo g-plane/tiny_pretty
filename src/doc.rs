@@ -30,6 +30,7 @@ where
     Text(Cow<'a, str>),
     Char(char),
     NewLine,
+    SoftLine,
     EmptyLine,
     /// The first component is whether a space or nothing will be printed when it can be put on a single line;
     /// the second component is the number of offset if it will be broken into different lines.
@@ -127,7 +128,8 @@ impl<'a> Doc<'a, Global> {
     /// Once it's going to exceed the width limitation, it will insert a line break,
     /// but before that it will insert spaces instead of line break.
     ///
-    /// This is different from [`line_or_space`](Doc::line_or_space). See the examples below.
+    /// This is equivalent to `Doc::line_or_space().group()`,
+    /// but different from [`line_or_space`](Doc::line_or_space). See the examples below.
     ///
     /// ```
     /// use tiny_pretty::{print, Doc, PrintOptions};
@@ -156,6 +158,20 @@ impl<'a> Doc<'a, Global> {
     ///             Doc::line_or_space(),
     ///             Doc::text("cccc"),
     ///         ]).group(),
+    ///         &options,
+    ///     ),
+    /// );
+    ///
+    /// assert_eq!(
+    ///     "aaaa bbbb\n  cccc",
+    ///     &print(
+    ///         &Doc::list(vec![
+    ///             Doc::text("aaaa"),
+    ///             Doc::soft_line(),
+    ///             Doc::text("bbbb"),
+    ///             Doc::soft_line(),
+    ///             Doc::text("cccc"),
+    ///         ]).group().nest(2),
     ///         &options,
     ///     ),
     /// );
@@ -666,13 +682,7 @@ where
     }
 }
 
-static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer {
-    allocator: Global,
-    soft_line_inner: [Doc {
-        kind: DocKind::Break(true, 0),
-        allocator: Global,
-    }],
-};
+static GLOBAL_PRODUCER: DocProducer<Global> = DocProducer::new(Global);
 
 /// Producer for creating docs with a custom allocator.
 ///
@@ -690,7 +700,7 @@ static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer {
 /// #     }
 /// # }
 ///
-/// fn build_doc<'a>(dp: &'a DocProducer<'a, &'a MyAllocator>) -> Doc<'a, &'a MyAllocator> {
+/// fn build_doc<'a>(dp: &'a DocProducer<&'a MyAllocator>) -> Doc<'a, &'a MyAllocator> {
 ///     dp.char('a').append(dp.soft_line()).append(dp.char('b'))
 /// }
 /// fn print_doc() -> String {
@@ -699,27 +709,20 @@ static GLOBAL_PRODUCER: DocProducer<'static, Global> = DocProducer {
 ///     print(&doc, &PrintOptions::default())
 /// }
 /// ```
-pub struct DocProducer<'a, A>
+pub struct DocProducer<A>
 where
     A: Allocator,
 {
     allocator: A,
-    soft_line_inner: [Doc<'a, A>; 1],
 }
-impl<'a, A> DocProducer<'a, A>
+impl<'a, A> DocProducer<A>
 where
     A: Allocator + Clone,
 {
     #[inline]
     /// Create a producer with the given allocator.
-    pub fn new(allocator: A) -> Self {
-        Self {
-            allocator: allocator.clone(),
-            soft_line_inner: [Doc {
-                kind: DocKind::Break(true, 0),
-                allocator,
-            }],
-        }
+    pub const fn new(allocator: A) -> Self {
+        Self { allocator }
     }
 
     #[inline]
@@ -769,9 +772,9 @@ where
 
     #[inline]
     /// Like [`Doc::soft_line`] but with custom allocator.
-    pub fn soft_line(&'a self) -> Doc<'a, A> {
+    pub fn soft_line(&self) -> Doc<'a, A> {
         Doc {
-            kind: DocKind::Group(Seq::Slice(&self.soft_line_inner)),
+            kind: DocKind::SoftLine,
             allocator: self.allocator.clone(),
         }
     }
