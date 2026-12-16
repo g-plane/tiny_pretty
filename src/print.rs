@@ -11,14 +11,14 @@ enum Mode {
     Break,
 }
 
-type Action<'a, 'b, A> = (usize, Mode, &'a Doc<'b, A>);
+type Action<'a, A> = (usize, Mode, &'a Doc<'a, A>);
 
 /// Pretty print a doc.
 ///
 /// ## Panics
 ///
 /// Panics if `options.tab_size` is `0`.
-pub fn print<'a, 'b, A>(doc: &'a Doc<'b, A>, options: &PrintOptions) -> String
+pub fn print<A>(doc: &Doc<A>, options: &PrintOptions) -> String
 where
     A: Allocator,
 {
@@ -41,7 +41,7 @@ impl<'o> Printer<'o> {
         Self { options, cols: 0 }
     }
 
-    fn print_to<'a, 'b, A>(&mut self, init_action: Action<'a, 'b, A>, out: &mut String) -> bool
+    fn print_to<A>(&mut self, init_action: Action<A>, out: &mut String) -> bool
     where
         A: Allocator,
     {
@@ -196,10 +196,10 @@ impl<'o> Printer<'o> {
 /// it just simply attempts to put the whole group and the rest actions into current line.
 /// After that, if current column is still less than width limitation,
 /// we can feel sure that this group can be put on current line without line breaks.
-fn fitting<'a, 'b, A>(
-    fitting_actions: &mut Vec<Action<'a, 'b, A>, &A>,
-    mut group_actions: impl Iterator<Item = Action<'a, 'b, A>>,
-    mut best_actions: impl Iterator<Item = Action<'a, 'b, A>>,
+fn fitting<'a, A>(
+    fitting_actions: &mut Vec<Action<'a, A>, &A>,
+    mut group_actions: impl Iterator<Item = Action<'a, A>>,
+    mut best_actions: impl Iterator<Item = Action<'a, A>>,
     mut cols: usize,
     width: usize,
 ) -> bool
