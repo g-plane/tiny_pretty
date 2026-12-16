@@ -30,6 +30,7 @@ where
     out
 }
 
+#[derive(Clone)]
 struct Printer<'o> {
     options: &'o PrintOptions,
     cols: usize,
@@ -65,13 +66,12 @@ impl<'o> Printer<'o> {
                     Mode::Break => actions.push((indent, mode, doc_break)),
                 },
                 DocKind::Union(attempt, alternate) => {
-                    let original_cols = self.cols;
-
                     let mut buf = String::new();
-                    if self.print_to((indent, mode, attempt), &mut buf) {
+                    let mut printer = self.clone();
+                    if printer.print_to((indent, mode, attempt), &mut buf) {
+                        self.cols = printer.cols;
                         out.push_str(&buf);
                     } else {
-                        self.cols = original_cols;
                         actions.push((indent, mode, alternate));
                     }
                 }
