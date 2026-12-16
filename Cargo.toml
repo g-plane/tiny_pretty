@@ -13,4 +13,4 @@ rust-version = "1.100"
 unicode-width = { version = "0.2", optional = true }
 
 [dev-dependencies]
-itertools = "0.14"
+itertools = "0.16"
