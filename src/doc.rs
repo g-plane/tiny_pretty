@@ -694,6 +694,7 @@ where
 
 static GLOBAL_PRODUCER: DocProducer<Global> = DocProducer::new(Global);
 
+#[derive(Clone)]
 /// Producer for creating docs with a custom allocator.
 ///
 /// ```
