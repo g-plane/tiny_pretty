@@ -76,10 +76,7 @@ impl<'o> Printer<'o> {
                     }
                 }
                 DocKind::Nest(offset, nest) => match nest {
-                    Nest::Vec(docs) => {
-                        actions.extend(docs.iter().map(|doc| (indent + offset, mode, doc)).rev());
-                    }
-                    Nest::Slice(docs) => {
+                    Nest::Seq(docs) => {
                         actions.extend(docs.iter().map(|doc| (indent + offset, mode, doc)).rev());
                     }
                     Nest::Box(doc) => actions.push((indent + offset, mode, &**doc)),
@@ -156,10 +153,7 @@ impl<'o> Printer<'o> {
                         actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
                     }
                 },
-                DocKind::List(docs) => {
-                    actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
-                }
-                DocKind::Slice(docs) => {
+                DocKind::Seq(docs) => {
                     actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
                 }
             }
@@ -226,11 +220,7 @@ where
                 Mode::Break => fitting_actions.push((indent, mode, alternate)),
             },
             DocKind::Nest(offset, nest) => match nest {
-                Nest::Vec(docs) => {
-                    fitting_actions
-                        .extend(docs.iter().map(|doc| (indent + offset, mode, doc)).rev());
-                }
-                Nest::Slice(docs) => {
+                Nest::Seq(docs) => {
                     fitting_actions
                         .extend(docs.iter().map(|doc| (indent + offset, mode, doc)).rev());
                 }
@@ -258,13 +248,7 @@ where
                 Mode::Flat => cols += 1,
                 Mode::Break => return true,
             },
-            DocKind::Group(docs) => {
-                fitting_actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
-            }
-            DocKind::List(docs) => {
-                fitting_actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
-            }
-            DocKind::Slice(docs) => {
+            DocKind::Seq(docs) | DocKind::Group(docs) => {
                 fitting_actions.extend(docs.iter().map(|doc| (indent, mode, doc)).rev());
             }
         }

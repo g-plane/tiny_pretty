@@ -35,8 +35,7 @@ where
     /// whether a space or nothing will be printed when it can be put on a single line
     Break(bool),
     Group(Seq<'a, A>),
-    List(Vec<Doc<'a, A>, A>),
-    Slice(&'a [Doc<'a, A>]),
+    Seq(Seq<'a, A>),
 }
 
 impl<'a> Doc<'a, Global> {
@@ -361,7 +360,7 @@ where
     pub fn list(docs: Vec<Doc<'a, A>, A>) -> Doc<'a, A> {
         let allocator = docs.allocator().clone();
         Doc {
-            kind: DocKind::List(docs),
+            kind: DocKind::Seq(Seq::Vec(docs)),
             allocator,
         }
     }
@@ -538,8 +537,7 @@ where
     pub fn group(self) -> Doc<'a, A> {
         let allocator = self.allocator.clone();
         let kind = match self.kind {
-            DocKind::List(list) => DocKind::Group(Seq::Vec(list)),
-            DocKind::Slice(slice) => DocKind::Group(Seq::Slice(slice)),
+            DocKind::Seq(seq) => DocKind::Group(seq),
             DocKind::Group(..) => self.kind,
             kind => {
                 let mut docs = Vec::with_capacity_in(1, allocator.clone());
@@ -567,18 +565,18 @@ where
         let kind = match (self.kind, other.kind) {
             (DocKind::Nil, other) => other,
             (this, DocKind::Nil) => this,
-            (DocKind::List(mut docs), DocKind::List(mut other)) => {
+            (DocKind::Seq(Seq::Vec(mut docs)), DocKind::Seq(Seq::Vec(mut other))) => {
                 docs.append(&mut other);
-                DocKind::List(docs)
+                DocKind::Seq(Seq::Vec(docs))
             }
-            (DocKind::List(mut docs), other) => {
+            (DocKind::Seq(Seq::Vec(mut docs)), other) => {
                 docs.push(Doc {
                     kind: other,
                     allocator: allocator.clone(),
                 });
-                DocKind::List(docs)
+                DocKind::Seq(Seq::Vec(docs))
             }
-            (this, DocKind::List(mut docs)) => {
+            (this, DocKind::Seq(Seq::Vec(mut docs))) => {
                 docs.insert(
                     0,
                     Doc {
@@ -586,7 +584,7 @@ where
                         allocator: allocator.clone(),
                     },
                 );
-                DocKind::List(docs)
+                DocKind::Seq(Seq::Vec(docs))
             }
             (this, other) => {
                 let mut docs = Vec::with_capacity_in(4, allocator.clone());
@@ -598,7 +596,7 @@ where
                     kind: other,
                     allocator: allocator.clone(),
                 });
-                DocKind::List(docs)
+                DocKind::Seq(Seq::Vec(docs))
             }
         };
         Doc { kind, allocator }
@@ -615,7 +613,7 @@ where
     /// ```
     pub fn concat(self, iter: impl Iterator<Item = Doc<'a, A>>) -> Doc<'a, A> {
         let allocator = self.allocator.clone();
-        let mut current = if let DocKind::List(docs) = self.kind {
+        let mut current = if let DocKind::Seq(Seq::Vec(docs)) = self.kind {
             docs
         } else {
             let mut docs = Vec::with_capacity_in(1, allocator.clone());
@@ -624,7 +622,7 @@ where
         };
         current.extend(iter);
         Doc {
-            kind: DocKind::List(current),
+            kind: DocKind::Seq(Seq::Vec(current)),
             allocator,
         }
     }
@@ -644,19 +642,19 @@ where
     /// ```
     pub fn nest(self, size: usize) -> Doc<'a, A> {
         let allocator = self.allocator.clone();
-        let kind = match self.kind {
-            DocKind::List(list) => DocKind::Nest(size, Nest::Vec(list)),
-            DocKind::Slice(slice) => DocKind::Nest(size, Nest::Slice(slice)),
-            kind => DocKind::Nest(
+        let kind = if let DocKind::Seq(seq) = self.kind {
+            DocKind::Nest(size, Nest::Seq(seq))
+        } else {
+            DocKind::Nest(
                 size,
                 Nest::Box(Box::new_in(
                     Doc {
-                        kind,
+                        kind: self.kind,
                         allocator: allocator.clone(),
                     },
                     allocator.clone(),
                 )),
-            ),
+            )
         };
         Doc { kind, allocator }
     }
@@ -668,8 +666,7 @@ pub(crate) enum Nest<'a, A>
 where
     A: Allocator,
 {
-    Vec(Vec<Doc<'a, A>, A>),
-    Slice(&'a [Doc<'a, A>]),
+    Seq(Seq<'a, A>),
     Box(Box<Doc<'a, A>, A>),
 }
 
@@ -805,7 +802,7 @@ where
     /// Like [`Doc::slice`] but with custom allocator.
     pub fn slice(&self, docs: &'a [Doc<'a, A>]) -> Doc<'a, A> {
         Doc {
-            kind: DocKind::Slice(docs),
+            kind: DocKind::Seq(Seq::Slice(docs)),
             allocator: self.allocator.clone(),
         }
     }
