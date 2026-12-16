@@ -232,19 +232,6 @@ impl<'a> Doc<'a, Global> {
     }
 
     #[inline]
-    /// Create a list of docs.
-    ///
-    /// ```
-    /// use tiny_pretty::{print, Doc};
-    ///
-    /// let doc = Doc::list(vec![Doc::text("a"), Doc::text("b"), Doc::text("c")]);
-    /// assert_eq!("abc", &print(&doc, &Default::default()));
-    /// ```
-    pub fn list(docs: Vec<Doc<'a>>) -> Doc<'a> {
-        GLOBAL_PRODUCER.list(docs)
-    }
-
-    #[inline]
     /// Create a slice of docs, similar to [`list`](Doc::list).
     ///
     /// This won't create a [`Vec`] with allocation, but calling [`append`](Doc::append) or [`concat`](Doc::concat) on it will create a [`Vec`].
@@ -362,6 +349,23 @@ impl<'a, A> Doc<'a, A>
 where
     A: Allocator + Clone,
 {
+    #[inline]
+    /// Create a list of docs.
+    ///
+    /// ```
+    /// use tiny_pretty::{print, Doc};
+    ///
+    /// let doc = Doc::list(vec![Doc::text("a"), Doc::text("b"), Doc::text("c")]);
+    /// assert_eq!("abc", &print(&doc, &Default::default()));
+    /// ```
+    pub fn list(docs: Vec<Doc<'a, A>, A>) -> Doc<'a, A> {
+        let allocator = docs.allocator().clone();
+        Doc {
+            kind: DocKind::List(docs),
+            allocator,
+        }
+    }
+
     #[inline]
     /// Apply `doc_flat` when it can be put on a single line,
     /// otherwise apply `doc_break`.
@@ -793,15 +797,6 @@ where
     pub fn empty_line(&self) -> Doc<'a, A> {
         Doc {
             kind: DocKind::EmptyLine,
-            allocator: self.allocator.clone(),
-        }
-    }
-
-    #[inline]
-    /// Like [`Doc::list`] but with custom allocator.
-    pub fn list(&self, docs: Vec<Doc<'a, A>, A>) -> Doc<'a, A> {
-        Doc {
-            kind: DocKind::List(docs),
             allocator: self.allocator.clone(),
         }
     }
